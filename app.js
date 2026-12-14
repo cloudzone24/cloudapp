@@ -144,16 +144,32 @@
     $("pkgEmpty").classList.toggle("hidden", packages.length > 0);
     $("pkgGrid").innerHTML = packages.map(pkgCard).join("");
   }
-  const validUid = (u) => /^\d{6,15}$/.test(u);
-  $("btnCheck").onclick = () => {
+  const validUid = (u) => /^\d{8,15}$/.test(u);
+  let checkedUid = null, checkedName = null;
+  $("ffUid").oninput = () => { if ($("ffUid").value.trim() !== checkedUid) { $("playerMsg").textContent = ""; $("playerMsg").style.color = ""; } };
+  $("btnCheck").onclick = async () => {
     const u = $("ffUid").value.trim();
-    if (!validUid(u)) { $("playerMsg").textContent = "সঠিক UID দিন (৬-১৫ সংখ্যা)।"; return; }
-    checkPlayerName(u).then((name) => {
-      $("playerMsg").textContent = name ? "Player: " + name : "নাম যাচাই এখনো চালু হয়নি। UID টা ভালো করে মিলিয়ে নিন।";
-    });
+    const msg = $("playerMsg"), btn = $("btnCheck");
+    msg.style.color = "";
+    if (!validUid(u)) { msg.textContent = "সঠিক UID দিন (৮-১৫ সংখ্যা)।"; msg.style.color = "#ef4444"; return; }
+    btn.disabled = true; const old = btn.textContent; btn.textContent = "...";
+    msg.textContent = "যাচাই হচ্ছে... (প্রথমবার ২০-৩০ সেকেন্ড লাগতে পারে)";
+    try {
+      const r = await api("uid-check?uid=" + encodeURIComponent(u));
+      if (r.found) {
+        checkedUid = u; checkedName = r.name;
+        msg.innerHTML = "✅ Player: <b>" + esc(r.name) + "</b>" + (r.level ? " · Level " + esc(r.level) : "") + (r.regionName || r.region ? " · " + esc(r.regionName || r.region) : "");
+        msg.style.color = "#22c55e";
+      } else {
+        checkedUid = null; checkedName = null;
+        msg.textContent = "❌ " + (r.error || "এই UID দিয়ে কোনো player পাওয়া যায়নি");
+        msg.style.color = "#ef4444";
+      }
+    } catch (e) {
+      msg.textContent = "⚠️ " + e.message; msg.style.color = "#f59e0b";
+    } finally { btn.disabled = false; btn.textContent = old; }
   };
-  // UID name-check placeholder: এখানে আপনার API বসিয়ে player এর নাম return করুন।
-  function checkPlayerName(uid) { return Promise.resolve(null); }
+  $("ffUid").onkeydown = (e) => { if (e.key === "Enter") $("btnCheck").click(); };
 
   $("pkgGrid").onclick = (e) => {
     const card = e.target.closest(".pkg"); if (!card) return;
@@ -168,7 +184,7 @@
   let co = null;
   function openCheckout(p, uid) {
     co = { pkg: p, uid, method: null };
-    $("coSummary").innerHTML = `প্যাকেজ: <b>${esc(p.name)}</b><br>দাম: <b>${money(p.price)}</b><br>Free Fire UID: <b>${esc(uid)}</b>`;
+    $("coSummary").innerHTML = `প্যাকেজ: <b>${esc(p.name)}</b><br>দাম: <b>${money(p.price)}</b><br>Free Fire UID: <b>${esc(uid)}</b>` + (checkedUid === uid && checkedName ? `<br>Player: <b>${esc(checkedName)}</b>` : "");
     $("coSender").value = ""; $("coTrx").value = "";
     refreshCheckoutMethods(); open("checkoutModal");
   }
