@@ -1,0 +1,10 @@
+<resources>
+    <color name="brand">#FF6A00</color>
+    <color name="brand_dark">#C2410C</color>
+    <color name="accent">#FACC15</color>
+    <color name="hot">#DC2626</color>
+    <color name="pending">#F59E0B</color>
+    <color name="completed">#16A34A</color>
+    <color name="cancelled">#DC2626</color>
+    <color name="muted">#6B7280</color>
+</resources>

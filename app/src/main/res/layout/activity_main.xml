@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <androidx.core.widget.NestedScrollView android:layout_width="match_parent"
+        android:layout_height="match_parent">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="12dp">
+            <androidx.viewpager2.widget.ViewPager2 android:id="@+id/pager"
+                android:layout_width="match_parent" android:layout_height="170dp"
+                android:visibility="gone" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:text="Free Fire Player UID"
+                android:textStyle="bold" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <com.google.android.material.textfield.TextInputLayout
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:hint="Enter UID">
+                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/etUid"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:inputType="number" android:maxLength="15" />
+                </com.google.android.material.textfield.TextInputLayout>
+                <com.google.android.material.button.MaterialButton android:id="@+id/btnCheck"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp" android:text="Check" />
+            </LinearLayout>
+            <TextView android:id="@+id/tvPlayer" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textColor="@color/completed"
+                android:visibility="gone" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" android:text="Select a package"
+                android:textSize="18sp" android:textStyle="bold" />
+            <TextView android:id="@+id/tvEmpty" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:padding="16dp"
+                android:text="Loading packages..." android:textColor="@color/muted" />
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/rvPackages"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:nestedScrollingEnabled="false" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+    <TextView android:id="@+id/tvMaintenance" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:background="#EE111827"
+        android:clickable="true" android:focusable="true" android:gravity="center"
+        android:padding="32dp" android:textColor="#FFFFFF" android:textSize="18sp"
+        android:visibility="gone" />
+</FrameLayout>

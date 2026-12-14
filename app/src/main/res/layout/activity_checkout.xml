@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="16dp">
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginBottom="12dp">
+            <TextView android:id="@+id/tvSummary" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:padding="16dp" android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Payment method" android:textStyle="bold" />
+        <RadioGroup android:id="@+id/rgMethod" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="horizontal">
+            <RadioButton android:id="@+id/rbBkash" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="bKash" />
+            <RadioButton android:id="@+id/rbNagad" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Nagad" />
+            <RadioButton android:id="@+id/rbRocket" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Rocket" />
+        </RadioGroup>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/tvPayNumber" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="Select a method"
+                android:textSize="20sp" android:textStyle="bold" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btnCopyNumber"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Copy" />
+        </LinearLayout>
+        <TextView android:id="@+id/tvInstructions" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="@color/muted" />
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:hint="Your sender number">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/etSender"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:inputType="phone" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:hint="Transaction ID (TrxID)">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/etTrx"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:inputType="textCapCharacters" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnSubmit"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:text="Submit order" />
+    </LinearLayout>
+</ScrollView>

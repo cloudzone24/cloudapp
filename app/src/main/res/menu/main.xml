@@ -1,0 +1,6 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/menu_orders" android:title="My Orders" app:showAsAction="ifRoom" />
+    <item android:id="@+id/menu_admin" android:title="Admin" android:visible="false" app:showAsAction="ifRoom" />
+    <item android:id="@+id/menu_logout" android:title="Logout" app:showAsAction="never" />
+</menu>

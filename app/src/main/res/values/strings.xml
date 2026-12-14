@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">CloudApp Top-Up</string>
+    <string name="firebase_missing">Firebase is not configured. Add the GOOGLE_SERVICES_JSON secret in GitHub and rebuild the APK.</string>
+</resources>

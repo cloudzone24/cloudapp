@@ -1,0 +1,28 @@
+{
+  "settings": {
+    "maintenance": false,
+    "maintenanceMessage": "App is under maintenance. Please come back soon.",
+    "notice": {
+      "enabled": true,
+      "title": "Welcome!",
+      "message": "Orders are delivered within 5-30 minutes."
+    },
+    "banners": [
+      "https://picsum.photos/seed/ff1/800/350",
+      "https://picsum.photos/seed/ff2/800/350"
+    ],
+    "payment": {
+      "bkash": { "enabled": true, "number": "01XXXXXXXXX", "instructions": "bKash app > Send Money > this number." },
+      "nagad": { "enabled": true, "number": "01XXXXXXXXX", "instructions": "Nagad app > Send Money > this number." },
+      "rocket": { "enabled": false, "number": "", "instructions": "" }
+    }
+  },
+  "packages": {
+    "p1": { "name": "25 Diamonds", "diamonds": 25, "price": 22, "oldPrice": 0, "badge": "", "hot": false, "inStock": true, "sort": 1 },
+    "p2": { "name": "115 Diamonds", "diamonds": 115, "price": 85, "oldPrice": 95, "badge": "Flash Sale", "hot": true, "inStock": true, "sort": 2 },
+    "p3": { "name": "240 Diamonds", "diamonds": 240, "price": 170, "oldPrice": 0, "badge": "", "hot": false, "inStock": true, "sort": 3 },
+    "p4": { "name": "Weekly Membership", "diamonds": 0, "price": 160, "oldPrice": 0, "badge": "", "hot": true, "inStock": true, "sort": 4 },
+    "p5": { "name": "Monthly Membership", "diamonds": 0, "price": 780, "oldPrice": 0, "badge": "", "hot": false, "inStock": true, "sort": 5 },
+    "p6": { "name": "Level Up Pass", "diamonds": 0, "price": 150, "oldPrice": 0, "badge": "", "hot": false, "inStock": true, "sort": 6 }
+  }
+}
