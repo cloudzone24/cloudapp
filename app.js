@@ -127,16 +127,20 @@
   }
 
   // ---------- packages ----------
+  const pkgImg = (p) => { const d = Number(p.diamonds) || 0; return d <= 0 ? "img/m.webp" : d <= 50 ? "img/d1.webp" : d <= 300 ? "img/d2.webp" : "img/d3.webp"; };
+  const findPkg = (id) => packages.find((x) => String(x.id) === String(id));
   function pkgCard(p) {
     const old = Number(p.oldPrice) > Number(p.price) ? Number(p.oldPrice) : 0;
-    const badge = p.badge || (p.hot ? "🔥 HOT" : old ? "-" + Math.round(((old - p.price) / old) * 100) + "%" : "");
-    const title = Number(p.diamonds) > 0 ? "💎 " + p.diamonds : esc(p.name);
-    const sub = Number(p.diamonds) > 0 ? esc(p.name) : "";
-    return `<div class="pkg ${p.inStock === false ? "out" : ""}" data-id="${esc(p.id)}">
-      ${badge ? `<span class="badge">${esc(badge)}</span>` : ""}
-      <div class="dia">${title}</div><div class="muted">${sub}</div>
+    const off = old ? Math.round(((old - p.price) / old) * 100) : 0;
+    const badge = p.badge || (p.hot ? "🔥 HOT" : off ? "-" + off + "%" : "");
+    const isDia = Number(p.diamonds) > 0;
+    const out = p.inStock === false;
+    return `<div class="pkg ${out ? "out" : ""} ${p.hot ? "hot" : ""}" data-id="${esc(p.id)}" role="button" tabindex="0">
+      ${badge ? `<span class="badge ${p.badge ? "flash" : ""}">${esc(badge)}</span>` : ""}
+      <div class="pkg-img"><img src="${pkgImg(p)}" alt="" loading="lazy" /></div>
+      <div class="pkg-title">${isDia ? `<span class="dia-n">${esc(p.diamonds)}</span> <span class="dia-l">Diamonds</span>` : esc(p.name)}</div>
       <div class="price">${money(p.price)}${old ? `<span class="old">${money(old)}</span>` : ""}</div>
-      ${p.inStock === false ? `<div class="stock">Stock শেষ</div>` : ""}
+      <span class="buy">${out ? "Stock শেষ" : "এখনই কিনুন →"}</span>
     </div>`;
   }
   function renderPackages() {
@@ -144,75 +148,110 @@
     $("pkgEmpty").classList.toggle("hidden", packages.length > 0);
     $("pkgGrid").innerHTML = packages.map(pkgCard).join("");
   }
+
+  // ---------- UID → player name ----------
   const validUid = (u) => /^\d{8,15}$/.test(u);
+  // Free Fire নামে থাকা অদৃশ্য "ㅤ" (Hangul filler) অনেক ফন্টে বাক্স হয়ে দেখায় — সেগুলো স্পেস বানিয়ে দিই
+  const cleanName = (n) => String(n || "").replace(/[\u3164\u115F\u1160\uFFA0\u2800\u200B-\u200D\uFEFF]/g, "\u00A0").normalize("NFC");
+  const uidCache = {};
   let checkedUid = null, checkedName = null;
-  $("ffUid").oninput = () => { if ($("ffUid").value.trim() !== checkedUid) { $("playerMsg").textContent = ""; $("playerMsg").style.color = ""; } };
-  $("btnCheck").onclick = async () => {
-    const u = $("ffUid").value.trim();
-    const msg = $("playerMsg"), btn = $("btnCheck");
-    msg.style.color = "";
-    if (!validUid(u)) { msg.textContent = "সঠিক UID দিন (৮-১৫ সংখ্যা)।"; msg.style.color = "#ef4444"; return; }
-    btn.disabled = true; const old = btn.textContent; btn.textContent = "...";
-    msg.textContent = "যাচাই হচ্ছে... (প্রথমবার ২০-৩০ সেকেন্ড লাগতে পারে)";
+  function showPlayer(el, state, html) { el.className = "player-msg " + state; el.innerHTML = html; }
+  async function checkUid(u, el, btn) {
+    if (!validUid(u)) { showPlayer(el, "bad", "সঠিক UID দিন (৮-১৫ সংখ্যা)।"); return null; }
+    if (uidCache[u]) { renderPlayer(uidCache[u], el); return uidCache[u]; }
+    const old = btn.textContent; btn.disabled = true; btn.textContent = "...";
+    showPlayer(el, "wait", `<span class="spin"></span> যাচাই হচ্ছে... (প্রথমবার ২০-৩০ সেকেন্ড লাগতে পারে)`);
     try {
       const r = await api("uid-check?uid=" + encodeURIComponent(u));
-      if (r.found) {
-        checkedUid = u; checkedName = r.name;
-        msg.innerHTML = "✅ Player: <b>" + esc(r.name) + "</b>" + (r.level ? " · Level " + esc(r.level) : "") + (r.regionName || r.region ? " · " + esc(r.regionName || r.region) : "");
-        msg.style.color = "#22c55e";
-      } else {
-        checkedUid = null; checkedName = null;
-        msg.textContent = "❌ " + (r.error || "এই UID দিয়ে কোনো player পাওয়া যায়নি");
-        msg.style.color = "#ef4444";
-      }
-    } catch (e) {
-      msg.textContent = "⚠️ " + e.message; msg.style.color = "#f59e0b";
-    } finally { btn.disabled = false; btn.textContent = old; }
-  };
+      if (r.found) uidCache[u] = r;
+      renderPlayer(r, el); return r.found ? r : null;
+    } catch (e) { showPlayer(el, "warn", "⚠️ " + esc(e.message)); return null; }
+    finally { btn.disabled = false; btn.textContent = old; }
+  }
+  function renderPlayer(r, el) {
+    if (r.found) {
+      checkedUid = r.uid; checkedName = cleanName(r.name);
+      const meta = [r.level ? "Level " + r.level : "", r.regionName || r.region || ""].filter(Boolean).map(esc).join(" · ");
+      showPlayer(el, "ok", `<span class="pav">✓</span><div><div class="pname" dir="auto">${esc(checkedName)}</div><div class="pmeta">${meta}</div></div>`);
+    } else {
+      showPlayer(el, "bad", "❌ " + esc(r.error || "এই UID দিয়ে কোনো player পাওয়া যায়নি"));
+    }
+  }
+  $("ffUid").oninput = () => { $("ffUid").value = $("ffUid").value.replace(/\D/g, ""); if ($("ffUid").value !== checkedUid) showPlayer($("playerMsg"), "", ""); };
+  $("btnCheck").onclick = () => checkUid($("ffUid").value.trim(), $("playerMsg"), $("btnCheck"));
   $("ffUid").onkeydown = (e) => { if (e.key === "Enter") $("btnCheck").click(); };
 
-  $("pkgGrid").onclick = (e) => {
-    const card = e.target.closest(".pkg"); if (!card) return;
-    const p = packages.find((x) => x.id === card.dataset.id); if (!p) return;
-    const uid = $("ffUid").value.trim();
-    if (!validUid(uid)) { toast("আগে আপনার Free Fire UID দিন"); $("ffUid").focus(); return; }
+  function pickPkg(card) {
+    const p = findPkg(card.dataset.id); if (!p) return;
     if (p.inStock === false) { toast("এই প্যাকেজের stock শেষ"); return; }
-    openCheckout(p, uid);
-  };
+    openCheckout(p);
+  }
+  $("pkgGrid").onclick = (e) => { const c = e.target.closest(".pkg"); if (c) pickPkg(c); };
+  $("pkgGrid").onkeydown = (e) => { const c = e.target.closest(".pkg"); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pickPkg(c); } };
 
   // ---------- checkout ----------
   let co = null;
-  function openCheckout(p, uid) {
-    co = { pkg: p, uid, method: null };
-    $("coSummary").innerHTML = `প্যাকেজ: <b>${esc(p.name)}</b><br>দাম: <b>${money(p.price)}</b><br>Free Fire UID: <b>${esc(uid)}</b>` + (checkedUid === uid && checkedName ? `<br>Player: <b>${esc(checkedName)}</b>` : "");
+  const PAY_STEPS = {
+    bkash: ["bKash অ্যাপ খুলুন (অথবা *247# ডায়াল করুন)", "<b>Send Money</b> অপশনে যান"],
+    nagad: ["Nagad অ্যাপ খুলুন (অথবা *167# ডায়াল করুন)", "<b>Send Money</b> অপশনে যান"],
+    rocket: ["Rocket অ্যাপ খুলুন (অথবা *322# ডায়াল করুন)", "<b>Send Money</b> অপশনে যান"]
+  };
+  function openCheckout(p) {
+    co = { pkg: p, method: null };
+    const old = Number(p.oldPrice) > Number(p.price) ? Number(p.oldPrice) : 0;
+    $("coSummary").innerHTML = `<img src="${pkgImg(p)}" alt="" />
+      <div><div class="co-name">${esc(p.name)}</div>
+      <div class="price">${money(p.price)}${old ? `<span class="old">${money(old)}</span>` : ""}</div></div>`;
+    const u = $("ffUid").value.trim();
+    $("coUid").value = u;
+    if (u && checkedUid === u && uidCache[u]) renderPlayer(uidCache[u], $("coPlayer"));
+    else showPlayer($("coPlayer"), "", u ? "" : "UID লিখে যাচাই করুন, যাতে ভুল account এ ডায়মন্ড না যায়।");
     $("coSender").value = ""; $("coTrx").value = "";
     refreshCheckoutMethods(); open("checkoutModal");
+    if (u && !uidCache[u] && validUid(u)) checkUid(u, $("coPlayer"), $("coCheck"));
   }
+  $("coUid").oninput = () => { $("coUid").value = $("coUid").value.replace(/\D/g, ""); showPlayer($("coPlayer"), "", ""); };
+  $("coCheck").onclick = () => { const u = $("coUid").value.trim(); $("ffUid").value = u; checkUid(u, $("coPlayer"), $("coCheck")).then(() => { if (uidCache[u]) renderPlayer(uidCache[u], $("playerMsg")); }); };
+  $("coUid").onkeydown = (e) => { if (e.key === "Enter") $("coCheck").click(); };
   function refreshCheckoutMethods() {
     if (!co) return;
     const pay = settings.payment || {};
     $("coMethods").innerHTML = METHODS.map(([k, label]) => {
-      const m = pay[k] || {}; const ok = m.enabled !== false && !!m.number;
-      if (!ok && co.method === k) co.method = null;
-      return `<button data-m="${k}" class="${co.method === k ? "on" : ""}" ${ok ? "" : "disabled"}>${label}</button>`;
-    }).join("");
+      const m = pay[k] || {}; if (m.enabled === false) { if (co.method === k) co.method = null; return ""; }
+      return `<button data-m="${k}" class="pm pm-${k} ${co.method === k ? "on" : ""}">${label}</button>`;
+    }).join("") || `<p class="muted">এখন কোনো পেমেন্ট মেথড চালু নেই।</p>`;
     const m = co.method && pay[co.method];
     $("coPay").classList.toggle("hidden", !m);
-    if (m) {
-      $("coNumber").textContent = m.number;
-      $("coInst").textContent = (m.instructions || "") + `\n\nঠিক ${money(co.pkg.price)} Send Money করুন, তারপর নিচে আপনার নম্বর আর TrxID দিন।`;
+    $("coConfirm").classList.toggle("hidden", !(m && m.number));
+    if (!m) return;
+    const label = (METHODS.find((x) => x[0] === co.method) || [, co.method])[1];
+    if (!m.number) {
+      $("coPayBox").innerHTML = `<p class="warn-text">⚠️ ${esc(label)} নম্বর এখনো সেট করা হয়নি। অন্য মেথড বাছুন অথবা কিছুক্ষণ পর চেষ্টা করুন।</p>`;
+      return;
     }
+    const steps = (PAY_STEPS[co.method] || []).concat([
+      `এই নম্বরে পাঠান: <span class="copyline"><b>${esc(m.number)}</b><button class="mini" data-copy="${esc(m.number)}">Copy</button></span>`,
+      `টাকার পরিমাণ: <span class="copyline"><b>${money(co.pkg.price)}</b><button class="mini" data-copy="${esc(co.pkg.price)}">Copy</button></span>`,
+      "PIN দিয়ে Confirm করুন",
+      "SMS থেকে <b>TrxID</b> কপি করে নিচে দিন"
+    ]);
+    $("coPayBox").innerHTML = `<div class="pay-hd pm-${co.method}">${esc(label)} — Send Money</div>
+      <ol class="pay-steps">${steps.map((x) => `<li>${x}</li>`).join("")}</ol>
+      ${m.instructions ? `<p class="muted small pre">${esc(m.instructions)}</p>` : ""}`;
   }
-  $("coMethods").onclick = (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { co.method = b.dataset.m; refreshCheckoutMethods(); } };
-  $("btnCopyNum").onclick = () => copy($("coNumber").textContent);
+  $("coMethods").onclick = (e) => { const b = e.target.closest("button"); if (b) { co.method = b.dataset.m; refreshCheckoutMethods(); } };
+  $("coPayBox").onclick = (e) => { const b = e.target.closest("[data-copy]"); if (b) copy(b.dataset.copy); };
+  $("coSender").oninput = () => { $("coSender").value = $("coSender").value.replace(/\D/g, ""); };
   $("btnSubmitOrder").onclick = () => {
+    const uid = $("coUid").value.trim();
+    if (!validUid(uid)) { toast("সঠিক Free Fire UID দিন"); $("coUid").focus(); return; }
     if (!co.method) return toast("Payment method বাছাই করুন");
     const sender = $("coSender").value.trim(), trx = $("coTrx").value.trim().toUpperCase();
-    if (!/^\d{11}$/.test(sender)) return toast("১১ সংখ্যার sender নম্বর দিন");
+    if (!/^01\d{9}$/.test(sender)) return toast("১১ সংখ্যার sender নম্বর দিন (01XXXXXXXXX)");
     if (trx.length < 6) return toast("সঠিক TrxID দিন");
     const btn = $("btnSubmitOrder"); btn.disabled = true;
-    api("orders", { method: "POST", body: { ffUid: co.uid, packageId: co.pkg.id, method: co.method, senderNumber: sender, trxId: trx } }).then(() => {
-      close("checkoutModal"); co = null; toast("অর্ডার জমা হয়েছে! শীঘ্রই প্রসেস করা হবে।"); location.hash = "#orders"; loadMyOrders(); if (isAdmin) loadAdminOrders();
+    api("orders", { method: "POST", body: { ffUid: uid, packageId: co.pkg.id, method: co.method, senderNumber: sender, trxId: trx } }).then(() => {
+      close("checkoutModal"); co = null; toast("✅ অর্ডার জমা হয়েছে! শীঘ্রই প্রসেস করা হবে।"); location.hash = "#orders"; loadMyOrders(); if (isAdmin) loadAdminOrders();
     }).catch((e) => toast(e.message)).finally(() => (btn.disabled = false));
   };
 
@@ -264,7 +303,7 @@
   $("orderSearch").oninput = renderAdminOrders;
   $("adminOrders").onclick = (e) => {
     const b = e.target.closest("button[data-act]"); if (!b) return;
-    const o = allOrders.find((x) => x.id === b.closest(".order").dataset.id); if (!o) return;
+    const o = allOrders.find((x) => String(x.id) === String(b.closest(".order").dataset.id)); if (!o) return;
     const act = b.dataset.act;
     if (act === "copy") return copy(o.ffUid);
     if (act === "copytrx") return copy(o.trxId);
@@ -290,7 +329,7 @@
     open("pkgModal");
   }
   $("btnAddPkg").onclick = () => openPkg(null);
-  $("adminPkgs").onclick = (e) => { const c = e.target.closest(".pkg"); if (c) openPkg(packages.find((x) => x.id === c.dataset.id)); };
+  $("adminPkgs").onclick = (e) => { const c = e.target.closest(".pkg"); if (c) openPkg(findPkg(c.dataset.id)); };
   $("btnSavePkg").onclick = () => {
     const name = $("pName").value.trim(), price = parseFloat($("pPrice").value);
     if (!name || isNaN(price)) return toast("নাম আর দাম দিতে হবে");
