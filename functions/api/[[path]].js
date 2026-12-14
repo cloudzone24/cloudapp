@@ -33,6 +33,38 @@ const orderOut = (o) => ({ id: o.id, userEmail: o.user_email, ffUid: o.ff_uid, p
 async function body(request) { try { return await request.json(); } catch { return {}; } }
 const str = (v, max) => String(v ?? "").trim().slice(0, max);
 
+// ---------- Free Fire UID → player name (unofficial public lookup service) ----------
+const UID_API = "https://auraffxserverinfocheckerapi.onrender.com/api/player?uid=";
+async function uidCheck(uid) {
+  const cache = caches.default;
+  const key = new Request("https://uid-cache.local/" + uid);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 25000);
+  let res, data = {};
+  try {
+    res = await fetch(UID_API + uid, { headers: { accept: "application/json" }, signal: ctrl.signal });
+    try { data = await res.json(); } catch {}
+  } catch {
+    return err("এখন নাম যাচাই করা যাচ্ছে না, একটু পরে আবার চেষ্টা করুন", 503);
+  } finally { clearTimeout(t); }
+  const p = data && typeof data.player === "object" && data.player ? data.player : data;
+  const name = p && (p.name || p.nickname);
+  let out;
+  if (res.ok && name) {
+    out = json({ found: true, uid, name: String(name), level: p.level ?? null, region: p.region ?? null, regionName: p.region_name ?? null });
+  } else if (res.status === 400 || res.status === 404 || (p && p.success === false && /not found|invalid/i.test(String(p.error || "")))) {
+    out = json({ found: false, uid, error: "এই UID দিয়ে কোনো player পাওয়া যায়নি" });
+  } else {
+    return err("এখন নাম যাচাই করা যাচ্ছে না, একটু পরে আবার চেষ্টা করুন", 503);
+  }
+  const cached = new Response(out.body, out);
+  cached.headers.set("cache-control", "public, max-age=" + (out.status === 200 && name ? 3600 : 300));
+  await cache.put(key, cached.clone());
+  return cached;
+}
+
 export async function onRequest({ request, env, params }) {
   const db = env.DB;
   if (!db) return err("Database (DB binding) সেট করা নেই", 500);
@@ -64,6 +96,12 @@ export async function onRequest({ request, env, params }) {
     if (path === "public" && method === "GET") {
       const [settings, pk] = await Promise.all([getSettings(db), db.prepare("SELECT * FROM packages ORDER BY sort, id").all()]);
       return json({ settings, packages: pk.results.map(pkgOut) });
+    }
+
+    if (path === "uid-check" && method === "GET") {
+      const uid = new URL(request.url).searchParams.get("uid") || "";
+      if (!/^\d{8,15}$/.test(uid)) return err("সঠিক UID দিন (৮-১৫ সংখ্যা)");
+      return await uidCheck(uid);
     }
 
     const user = await currentUser(request, db);
