@@ -18,16 +18,25 @@
     m.addEventListener("click", (e) => { if (e.target === m || e.target.hasAttribute("data-close")) m.classList.add("hidden"); });
   });
 
-  const cfg = window.FIREBASE_CONFIG || {};
-  if (!cfg.apiKey || !cfg.databaseURL) { $("setupMsg").classList.remove("hidden"); return; }
-  firebase.initializeApp(cfg);
-  const auth = firebase.auth();
-  const db = firebase.database();
+  let adminStarted = false;
+  // ---------- API (Cloudflare Pages Functions + D1) ----------
+  let token = localStorage.getItem("ca_token") || "";
+  async function api(path, opts = {}) {
+    const res = await fetch("/api/" + path, {
+      method: opts.method || "GET",
+      headers: Object.assign({ "content-type": "application/json" }, token ? { authorization: "Bearer " + token } : {}),
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+    let data = {}; try { data = await res.json(); } catch (e) {}
+    if (res.status === 401 && token && path !== "login") { setSession(null, null); }
+    if (!res.ok) throw new Error(data.error || "সমস্যা হয়েছে (" + res.status + ")");
+    return data;
+  }
 
   // ---------- state ----------
-  let user = null, isAdmin = false, settings = {}, packages = [], subs = [];
+  let user = null, isAdmin = false, settings = {}, packages = [], timers = [];
   let myOrders = [], allOrders = [], lastNotice = null, slideIdx = 0, slideTimer = null;
-  const on = (ref, cb) => { ref.on("value", cb, (e) => toast(e.message)); subs.push(ref); };
+  const every = (fn, ms) => { fn(); timers.push(setInterval(fn, ms)); };
 
   // ---------- routing ----------
   const views = { home: "viewHome", orders: "viewOrders", admin: "viewAdmin" };
@@ -46,63 +55,53 @@
   function readCreds() {
     const e = $("email").value.trim(), p = $("password").value;
     if (!e || p.length < 6) { $("authMsg").textContent = "সঠিক email আর কমপক্ষে ৬ অক্ষরের password দিন।"; return null; }
-    $("authMsg").textContent = ""; return [e, p];
+    $("authMsg").textContent = ""; return { email: e, password: p };
   }
-  $("btnLogin").onclick = () => {
+  function doAuth(path) {
     const c = readCreds(); if (!c) return;
-    auth.signInWithEmailAndPassword(c[0], c[1]).catch((err) => ($("authMsg").textContent = err.message));
-  };
-  $("btnSignup").onclick = () => {
-    const c = readCreds(); if (!c) return;
-    auth.createUserWithEmailAndPassword(c[0], c[1])
-      .then((r) => db.ref("users/" + r.user.uid).set({ email: c[0], role: "user" }))
-      .catch((err) => ($("authMsg").textContent = err.message));
-  };
-  $("btnLogout").onclick = () => auth.signOut();
+    api(path, { method: "POST", body: c }).then((d) => setSession(d.token, d.user)).catch((err) => ($("authMsg").textContent = err.message));
+  }
+  $("btnLogin").onclick = () => doAuth("login");
+  $("btnSignup").onclick = () => doAuth("signup");
+  $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") doAuth("login"); });
+  $("btnLogout").onclick = () => { api("logout", { method: "POST" }).catch(() => {}); setSession(null, null); };
 
-  auth.onAuthStateChanged((u) => {
-    subs.forEach((r) => r.off()); subs = [];
-    user = u; isAdmin = false; lastNotice = null;
-    $("navAdmin").classList.add("hidden");
+  function setSession(t, u) {
+    timers.forEach(clearInterval); timers = [];
+    token = t || ""; if (t) localStorage.setItem("ca_token", t); else localStorage.removeItem("ca_token");
+    user = u; isAdmin = !!u && u.role === "admin"; lastNotice = null; adminStarted = false;
+    $("navAdmin").classList.toggle("hidden", !isAdmin);
     $("maintenance").classList.add("hidden");
     if (u) start();
     route();
-  });
-
-  function start() {
-    on(db.ref("users/" + user.uid + "/role"), (s) => {
-      isAdmin = s.val() === "admin";
-      $("navAdmin").classList.toggle("hidden", !isAdmin);
-      applyMaintenance();
-      if (isAdmin) startAdmin();
-      route();
-    });
-    on(db.ref("packages"), (s) => {
-      packages = [];
-      s.forEach((c) => { packages.push({ id: c.key, ...c.val() }); });
-      packages.sort((a, b) => (a.sort || 0) - (b.sort || 0));
-      renderPackages(); renderAdminPackages();
-    });
-    on(db.ref("settings"), (s) => {
-      settings = s.val() || {};
-      applyMaintenance(); renderBanners(); showNotice(); refreshCheckoutMethods();
-    });
-    on(db.ref("orders").orderByChild("userId").equalTo(user.uid), (s) => {
-      myOrders = [];
-      s.forEach((c) => { myOrders.push({ id: c.key, ...c.val() }); });
-      myOrders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-      renderMyOrders();
-    });
   }
 
+  function loadPublic() {
+    return api("public").then((d) => {
+      settings = d.settings || {}; 
+      const pj = JSON.stringify(d.packages);
+      if (pj !== JSON.stringify(packages)) { packages = d.packages; renderPackages(); renderAdminPackages(); }
+      applyMaintenance(); renderBanners(); showNotice(); refreshCheckoutMethods();
+    }).catch((e) => toast(e.message));
+  }
+  function loadMyOrders() {
+    return api("orders").then((d) => { myOrders = d.orders; renderMyOrders(); }).catch(() => {});
+  }
+  function start() {
+    every(loadPublic, 15000);
+    every(loadMyOrders, 15000);
+    if (isAdmin) startAdmin();
+  }
   // ---------- settings-driven UI ----------
   function applyMaintenance() {
     const m = !!settings.maintenance && !isAdmin;
     $("maintenance").classList.toggle("hidden", !m);
     $("maintMsg").textContent = settings.maintenanceMessage || "সাইট এখন maintenance এ আছে। একটু পরে আবার চেষ্টা করুন।";
   }
+  let lastBanners = null;
   function renderBanners() {
     const list = (settings.banners ? Object.values(settings.banners) : []).filter(Boolean);
+    if (JSON.stringify(list) === lastBanners) return; lastBanners = JSON.stringify(list);
     $("slider").classList.toggle("hidden", list.length === 0);
     $("slides").innerHTML = list.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" />`).join("");
     $("dots").innerHTML = list.map((_, i) => `<span data-i="${i}"></span>`).join("");
@@ -196,13 +195,8 @@
     if (!/^\d{11}$/.test(sender)) return toast("১১ সংখ্যার sender নম্বর দিন");
     if (trx.length < 6) return toast("সঠিক TrxID দিন");
     const btn = $("btnSubmitOrder"); btn.disabled = true;
-    db.ref("orders").push({
-      userId: user.uid, userEmail: user.email || "", ffUid: co.uid,
-      packageId: co.pkg.id, packageName: co.pkg.name, price: Number(co.pkg.price),
-      method: co.method, senderNumber: sender, trxId: trx, status: "pending",
-      createdAt: firebase.database.ServerValue.TIMESTAMP
-    }).then(() => {
-      close("checkoutModal"); co = null; toast("অর্ডার জমা হয়েছে! শীঘ্রই প্রসেস করা হবে।"); location.hash = "#orders";
+    api("orders", { method: "POST", body: { ffUid: co.uid, packageId: co.pkg.id, method: co.method, senderNumber: sender, trxId: trx } }).then(() => {
+      close("checkoutModal"); co = null; toast("অর্ডার জমা হয়েছে! শীঘ্রই প্রসেস করা হবে।"); location.hash = "#orders"; loadMyOrders(); if (isAdmin) loadAdminOrders();
     }).catch((e) => toast(e.message)).finally(() => (btn.disabled = false));
   };
 
@@ -228,18 +222,14 @@
   }
 
   // ---------- admin ----------
-  let adminStarted = false;
   function startAdmin() {
     if (adminStarted) return; adminStarted = true;
-    on(db.ref("orders").orderByChild("createdAt").limitToLast(500), (s) => {
-      allOrders = [];
-      s.forEach((c) => { allOrders.push({ id: c.key, ...c.val() }); });
-      allOrders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-      renderAdminOrders();
-    });
+    every(loadAdminOrders, 10000);
     fillSettingsForm();
   }
-  auth.onAuthStateChanged(() => { adminStarted = false; });
+  function loadAdminOrders() {
+    return api("admin/orders").then((d) => { allOrders = d.orders; renderAdminOrders(); }).catch(() => {});
+  }
 
   document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
     document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
@@ -262,7 +252,7 @@
     const act = b.dataset.act;
     if (act === "copy") return copy(o.ffUid);
     if (act === "copytrx") return copy(o.trxId);
-    db.ref("orders/" + o.id + "/status").set(act).then(() => toast("Status: " + STATUS_BN[act])).catch((er) => toast(er.message));
+    api("admin/orders/" + o.id, { method: "PATCH", body: { status: act } }).then(() => { toast("Status: " + STATUS_BN[act]); loadAdminOrders(); }).catch((er) => toast(er.message));
   };
 
   function renderAdminPackages() {
@@ -293,12 +283,12 @@
       oldPrice: parseFloat($("pOld").value) || 0, badge: $("pBadge").value.trim(),
       sort: parseInt($("pSort").value) || 0, hot: $("pHot").checked, inStock: $("pStock").checked
     };
-    const ref = editing ? db.ref("packages/" + editing.id) : db.ref("packages").push();
-    ref.set(data).then(() => { close("pkgModal"); toast("Save হয়েছে"); }).catch((e) => toast(e.message));
+    const req = editing ? api("admin/packages/" + editing.id, { method: "PUT", body: data }) : api("admin/packages", { method: "POST", body: data });
+    req.then(() => { close("pkgModal"); toast("Save হয়েছে"); loadPublic(); }).catch((e) => toast(e.message));
   };
   $("btnDeletePkg").onclick = () => {
     if (!editing || !confirm(editing.name + " ডিলিট করবেন?")) return;
-    db.ref("packages/" + editing.id).remove().then(() => { close("pkgModal"); toast("ডিলিট হয়েছে"); });
+    api("admin/packages/" + editing.id, { method: "DELETE" }).then(() => { close("pkgModal"); toast("ডিলিট হয়েছে"); loadPublic(); }).catch((e) => toast(e.message));
   };
 
   $("payForm").innerHTML = "<h3>Payment নম্বর</h3>" + METHODS.map(([k, label]) => `
@@ -307,8 +297,8 @@
     <textarea id="pay_${k}_inst" placeholder="${label} নির্দেশনা"></textarea>`).join("");
 
   function fillSettingsForm() {
-    db.ref("settings").once("value").then((s) => {
-      const v = s.val() || {}, n = v.notice || {}, pay = v.payment || {};
+    api("public").then((d) => {
+      const v = d.settings || {}, n = v.notice || {}, pay = v.payment || {};
       $("sMaint").checked = !!v.maintenance;
       $("sMaintMsg").value = v.maintenanceMessage || "";
       $("sNoticeOn").checked = !!n.enabled;
@@ -327,18 +317,19 @@
     const u = {
       maintenance: $("sMaint").checked,
       maintenanceMessage: $("sMaintMsg").value.trim(),
-      "notice/enabled": $("sNoticeOn").checked,
-      "notice/title": $("sNoticeTitle").value.trim(),
-      "notice/message": $("sNoticeMsg").value.trim(),
-      banners: $("sBanners").value.split("\n").map((x) => x.trim()).filter(Boolean)
+      notice: { enabled: $("sNoticeOn").checked, title: $("sNoticeTitle").value.trim(), message: $("sNoticeMsg").value.trim() },
+      banners: $("sBanners").value.split("\n").map((x) => x.trim()).filter(Boolean),
+      payment: {}
     };
     METHODS.forEach(([k]) => {
-      u[`payment/${k}/enabled`] = $(`pay_${k}_on`).checked;
-      u[`payment/${k}/number`] = $(`pay_${k}_num`).value.trim();
-      u[`payment/${k}/instructions`] = $(`pay_${k}_inst`).value.trim();
+      u.payment[k] = { enabled: $(`pay_${k}_on`).checked, number: $(`pay_${k}_num`).value.trim(), instructions: $(`pay_${k}_inst`).value.trim() };
     });
     const btn = $("btnSaveSettings"); btn.disabled = true;
-    db.ref("settings").update(u).then(() => toast("Save হয়েছে, সবাই এখনই দেখতে পাবে"))
+    api("admin/settings", { method: "PUT", body: u }).then(() => { toast("Save হয়েছে, সবাই কয়েক সেকেন্ডের মধ্যে দেখতে পাবে"); loadPublic(); })
       .catch((e) => toast(e.message)).finally(() => (btn.disabled = false));
   };
+
+  // ---------- restore session ----------
+  if (token) api("me").then((d) => setSession(token, d.user)).catch(() => setSession(null, null));
+  else route();
 })();
