@@ -1,0 +1,344 @@
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const money = (n) => "৳" + (Number(n) % 1 === 0 ? Number(n) : Number(n).toFixed(2));
+  const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+  const METHODS = [["bkash", "bKash"], ["nagad", "Nagad"], ["rocket", "Rocket"]];
+  const STATUS_BN = { pending: "Pending", completed: "Completed", cancelled: "Cancelled" };
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), 2500);
+  }
+  function copy(text) { navigator.clipboard.writeText(text).then(() => toast("কপি হয়েছে: " + text)); }
+  function open(id) { $(id).classList.remove("hidden"); }
+  function close(id) { $(id).classList.add("hidden"); }
+  document.querySelectorAll(".modal").forEach((m) => {
+    m.addEventListener("click", (e) => { if (e.target === m || e.target.hasAttribute("data-close")) m.classList.add("hidden"); });
+  });
+
+  const cfg = window.FIREBASE_CONFIG || {};
+  if (!cfg.apiKey || !cfg.databaseURL) { $("setupMsg").classList.remove("hidden"); return; }
+  firebase.initializeApp(cfg);
+  const auth = firebase.auth();
+  const db = firebase.database();
+
+  // ---------- state ----------
+  let user = null, isAdmin = false, settings = {}, packages = [], subs = [];
+  let myOrders = [], allOrders = [], lastNotice = null, slideIdx = 0, slideTimer = null;
+  const on = (ref, cb) => { ref.on("value", cb, (e) => toast(e.message)); subs.push(ref); };
+
+  // ---------- routing ----------
+  const views = { home: "viewHome", orders: "viewOrders", admin: "viewAdmin" };
+  function route() {
+    document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
+    if (!user) { $("viewLogin").classList.remove("hidden"); $("nav").classList.add("hidden"); return; }
+    $("nav").classList.remove("hidden");
+    let r = (location.hash || "#home").slice(1);
+    if (!views[r] || (r === "admin" && !isAdmin)) r = "home";
+    $(views[r]).classList.remove("hidden");
+    document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === "#" + r));
+  }
+  window.addEventListener("hashchange", route);
+
+  // ---------- auth ----------
+  function readCreds() {
+    const e = $("email").value.trim(), p = $("password").value;
+    if (!e || p.length < 6) { $("authMsg").textContent = "সঠিক email আর কমপক্ষে ৬ অক্ষরের password দিন।"; return null; }
+    $("authMsg").textContent = ""; return [e, p];
+  }
+  $("btnLogin").onclick = () => {
+    const c = readCreds(); if (!c) return;
+    auth.signInWithEmailAndPassword(c[0], c[1]).catch((err) => ($("authMsg").textContent = err.message));
+  };
+  $("btnSignup").onclick = () => {
+    const c = readCreds(); if (!c) return;
+    auth.createUserWithEmailAndPassword(c[0], c[1])
+      .then((r) => db.ref("users/" + r.user.uid).set({ email: c[0], role: "user" }))
+      .catch((err) => ($("authMsg").textContent = err.message));
+  };
+  $("btnLogout").onclick = () => auth.signOut();
+
+  auth.onAuthStateChanged((u) => {
+    subs.forEach((r) => r.off()); subs = [];
+    user = u; isAdmin = false; lastNotice = null;
+    $("navAdmin").classList.add("hidden");
+    $("maintenance").classList.add("hidden");
+    if (u) start();
+    route();
+  });
+
+  function start() {
+    on(db.ref("users/" + user.uid + "/role"), (s) => {
+      isAdmin = s.val() === "admin";
+      $("navAdmin").classList.toggle("hidden", !isAdmin);
+      applyMaintenance();
+      if (isAdmin) startAdmin();
+      route();
+    });
+    on(db.ref("packages"), (s) => {
+      packages = [];
+      s.forEach((c) => { packages.push({ id: c.key, ...c.val() }); });
+      packages.sort((a, b) => (a.sort || 0) - (b.sort || 0));
+      renderPackages(); renderAdminPackages();
+    });
+    on(db.ref("settings"), (s) => {
+      settings = s.val() || {};
+      applyMaintenance(); renderBanners(); showNotice(); refreshCheckoutMethods();
+    });
+    on(db.ref("orders").orderByChild("userId").equalTo(user.uid), (s) => {
+      myOrders = [];
+      s.forEach((c) => { myOrders.push({ id: c.key, ...c.val() }); });
+      myOrders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      renderMyOrders();
+    });
+  }
+
+  // ---------- settings-driven UI ----------
+  function applyMaintenance() {
+    const m = !!settings.maintenance && !isAdmin;
+    $("maintenance").classList.toggle("hidden", !m);
+    $("maintMsg").textContent = settings.maintenanceMessage || "সাইট এখন maintenance এ আছে। একটু পরে আবার চেষ্টা করুন।";
+  }
+  function renderBanners() {
+    const list = (settings.banners ? Object.values(settings.banners) : []).filter(Boolean);
+    $("slider").classList.toggle("hidden", list.length === 0);
+    $("slides").innerHTML = list.map((u) => `<img src="${esc(u)}" alt="" loading="lazy" />`).join("");
+    $("dots").innerHTML = list.map((_, i) => `<span data-i="${i}"></span>`).join("");
+    slideIdx = 0; goSlide(0);
+    clearInterval(slideTimer);
+    if (list.length > 1) slideTimer = setInterval(() => goSlide(slideIdx + 1), 3500);
+  }
+  function goSlide(i) {
+    const n = $("slides").children.length; if (!n) return;
+    slideIdx = (i + n) % n;
+    $("slides").style.transform = `translateX(-${slideIdx * 100}%)`;
+    [...$("dots").children].forEach((d, k) => d.classList.toggle("on", k === slideIdx));
+  }
+  $("dots").onclick = (e) => { if (e.target.dataset.i) goSlide(+e.target.dataset.i); };
+  function showNotice() {
+    const n = settings.notice || {};
+    if (n.enabled && n.message && n.message !== lastNotice && !(settings.maintenance && !isAdmin)) {
+      lastNotice = n.message;
+      $("noticeTitle").textContent = n.title || "Notice";
+      $("noticeMsg").textContent = n.message;
+      open("noticeModal");
+    }
+  }
+
+  // ---------- packages ----------
+  function pkgCard(p) {
+    const old = Number(p.oldPrice) > Number(p.price) ? Number(p.oldPrice) : 0;
+    const badge = p.badge || (p.hot ? "🔥 HOT" : old ? "-" + Math.round(((old - p.price) / old) * 100) + "%" : "");
+    const title = Number(p.diamonds) > 0 ? "💎 " + p.diamonds : esc(p.name);
+    const sub = Number(p.diamonds) > 0 ? esc(p.name) : "";
+    return `<div class="pkg ${p.inStock === false ? "out" : ""}" data-id="${esc(p.id)}">
+      ${badge ? `<span class="badge">${esc(badge)}</span>` : ""}
+      <div class="dia">${title}</div><div class="muted">${sub}</div>
+      <div class="price">${money(p.price)}${old ? `<span class="old">${money(old)}</span>` : ""}</div>
+      ${p.inStock === false ? `<div class="stock">Stock শেষ</div>` : ""}
+    </div>`;
+  }
+  function renderPackages() {
+    $("pkgEmpty").textContent = "এই মুহূর্তে কোনো প্যাকেজ নেই।";
+    $("pkgEmpty").classList.toggle("hidden", packages.length > 0);
+    $("pkgGrid").innerHTML = packages.map(pkgCard).join("");
+  }
+  const validUid = (u) => /^\d{6,15}$/.test(u);
+  $("btnCheck").onclick = () => {
+    const u = $("ffUid").value.trim();
+    if (!validUid(u)) { $("playerMsg").textContent = "সঠিক UID দিন (৬-১৫ সংখ্যা)।"; return; }
+    checkPlayerName(u).then((name) => {
+      $("playerMsg").textContent = name ? "Player: " + name : "নাম যাচাই এখনো চালু হয়নি। UID টা ভালো করে মিলিয়ে নিন।";
+    });
+  };
+  // UID name-check placeholder: এখানে আপনার API বসিয়ে player এর নাম return করুন।
+  function checkPlayerName(uid) { return Promise.resolve(null); }
+
+  $("pkgGrid").onclick = (e) => {
+    const card = e.target.closest(".pkg"); if (!card) return;
+    const p = packages.find((x) => x.id === card.dataset.id); if (!p) return;
+    const uid = $("ffUid").value.trim();
+    if (!validUid(uid)) { toast("আগে আপনার Free Fire UID দিন"); $("ffUid").focus(); return; }
+    if (p.inStock === false) { toast("এই প্যাকেজের stock শেষ"); return; }
+    openCheckout(p, uid);
+  };
+
+  // ---------- checkout ----------
+  let co = null;
+  function openCheckout(p, uid) {
+    co = { pkg: p, uid, method: null };
+    $("coSummary").innerHTML = `প্যাকেজ: <b>${esc(p.name)}</b><br>দাম: <b>${money(p.price)}</b><br>Free Fire UID: <b>${esc(uid)}</b>`;
+    $("coSender").value = ""; $("coTrx").value = "";
+    refreshCheckoutMethods(); open("checkoutModal");
+  }
+  function refreshCheckoutMethods() {
+    if (!co) return;
+    const pay = settings.payment || {};
+    $("coMethods").innerHTML = METHODS.map(([k, label]) => {
+      const m = pay[k] || {}; const ok = m.enabled !== false && !!m.number;
+      if (!ok && co.method === k) co.method = null;
+      return `<button data-m="${k}" class="${co.method === k ? "on" : ""}" ${ok ? "" : "disabled"}>${label}</button>`;
+    }).join("");
+    const m = co.method && pay[co.method];
+    $("coPay").classList.toggle("hidden", !m);
+    if (m) {
+      $("coNumber").textContent = m.number;
+      $("coInst").textContent = (m.instructions || "") + `\n\nঠিক ${money(co.pkg.price)} Send Money করুন, তারপর নিচে আপনার নম্বর আর TrxID দিন।`;
+    }
+  }
+  $("coMethods").onclick = (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { co.method = b.dataset.m; refreshCheckoutMethods(); } };
+  $("btnCopyNum").onclick = () => copy($("coNumber").textContent);
+  $("btnSubmitOrder").onclick = () => {
+    if (!co.method) return toast("Payment method বাছাই করুন");
+    const sender = $("coSender").value.trim(), trx = $("coTrx").value.trim().toUpperCase();
+    if (!/^\d{11}$/.test(sender)) return toast("১১ সংখ্যার sender নম্বর দিন");
+    if (trx.length < 6) return toast("সঠিক TrxID দিন");
+    const btn = $("btnSubmitOrder"); btn.disabled = true;
+    db.ref("orders").push({
+      userId: user.uid, userEmail: user.email || "", ffUid: co.uid,
+      packageId: co.pkg.id, packageName: co.pkg.name, price: Number(co.pkg.price),
+      method: co.method, senderNumber: sender, trxId: trx, status: "pending",
+      createdAt: firebase.database.ServerValue.TIMESTAMP
+    }).then(() => {
+      close("checkoutModal"); co = null; toast("অর্ডার জমা হয়েছে! শীঘ্রই প্রসেস করা হবে।"); location.hash = "#orders";
+    }).catch((e) => toast(e.message)).finally(() => (btn.disabled = false));
+  };
+
+  // ---------- orders ----------
+  function orderCard(o, admin) {
+    const methodLabel = (METHODS.find((m) => m[0] === o.method) || [, o.method])[1];
+    return `<div class="order" data-id="${esc(o.id)}">
+      <div class="top"><span>${esc(o.packageName)} • ${money(o.price)}</span><span class="status ${esc(o.status)}">${esc(STATUS_BN[o.status] || o.status)}</span></div>
+      <div>UID: <b>${esc(o.ffUid)}</b></div>
+      <div class="muted small">${esc(methodLabel)} • ${esc(o.senderNumber)} • TrxID: ${esc(o.trxId)}<br>${fmtDate(o.createdAt)}${admin ? "<br>" + esc(o.userEmail) : ""}</div>
+      ${admin ? `<div class="actions">
+        <button class="btn outline" data-act="copy">Copy UID</button>
+        <button class="btn outline" data-act="copytrx">Copy TrxID</button>
+        ${o.status !== "completed" ? `<button class="btn" data-act="completed">Completed</button>` : ""}
+        ${o.status !== "cancelled" ? `<button class="btn danger" data-act="cancelled">Cancel</button>` : ""}
+        ${o.status !== "pending" ? `<button class="btn outline" data-act="pending">Pending</button>` : ""}
+      </div>` : ""}
+    </div>`;
+  }
+  function renderMyOrders() {
+    $("ordersEmpty").classList.toggle("hidden", myOrders.length > 0);
+    $("ordersList").innerHTML = myOrders.map((o) => orderCard(o, false)).join("");
+  }
+
+  // ---------- admin ----------
+  let adminStarted = false;
+  function startAdmin() {
+    if (adminStarted) return; adminStarted = true;
+    on(db.ref("orders").orderByChild("createdAt").limitToLast(500), (s) => {
+      allOrders = [];
+      s.forEach((c) => { allOrders.push({ id: c.key, ...c.val() }); });
+      allOrders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      renderAdminOrders();
+    });
+    fillSettingsForm();
+  }
+  auth.onAuthStateChanged(() => { adminStarted = false; });
+
+  document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    document.querySelectorAll(".tabpane").forEach((p) => p.classList.toggle("hidden", p.id !== t.dataset.tab));
+    if (t.dataset.tab === "aSettings") fillSettingsForm();
+  }));
+
+  function renderAdminOrders() {
+    const f = $("orderFilter").value, q = $("orderSearch").value.trim().toLowerCase();
+    $("pendingCount").textContent = allOrders.filter((o) => o.status === "pending").length;
+    const list = allOrders.filter((o) => (f === "all" || o.status === f) &&
+      (!q || [o.ffUid, o.trxId, o.userEmail, o.senderNumber].some((v) => String(v || "").toLowerCase().includes(q))));
+    $("adminOrders").innerHTML = list.length ? list.map((o) => orderCard(o, true)).join("") : `<p class="muted">কোনো অর্ডার নেই</p>`;
+  }
+  $("orderFilter").onchange = renderAdminOrders;
+  $("orderSearch").oninput = renderAdminOrders;
+  $("adminOrders").onclick = (e) => {
+    const b = e.target.closest("button[data-act]"); if (!b) return;
+    const o = allOrders.find((x) => x.id === b.closest(".order").dataset.id); if (!o) return;
+    const act = b.dataset.act;
+    if (act === "copy") return copy(o.ffUid);
+    if (act === "copytrx") return copy(o.trxId);
+    db.ref("orders/" + o.id + "/status").set(act).then(() => toast("Status: " + STATUS_BN[act])).catch((er) => toast(er.message));
+  };
+
+  function renderAdminPackages() {
+    $("adminPkgs").innerHTML = packages.map(pkgCard).join("") || `<p class="muted">কোনো প্যাকেজ নেই</p>`;
+  }
+  let editing = null;
+  function openPkg(p) {
+    editing = p;
+    $("pkgModalTitle").textContent = p ? "প্যাকেজ এডিট" : "নতুন প্যাকেজ";
+    $("pName").value = p ? p.name || "" : "";
+    $("pDiamonds").value = p ? p.diamonds || 0 : "";
+    $("pPrice").value = p ? p.price : "";
+    $("pOld").value = p && p.oldPrice ? p.oldPrice : "";
+    $("pBadge").value = p ? p.badge || "" : "";
+    $("pSort").value = p ? p.sort || 0 : packages.length + 1;
+    $("pHot").checked = p ? !!p.hot : false;
+    $("pStock").checked = p ? p.inStock !== false : true;
+    $("btnDeletePkg").classList.toggle("hidden", !p);
+    open("pkgModal");
+  }
+  $("btnAddPkg").onclick = () => openPkg(null);
+  $("adminPkgs").onclick = (e) => { const c = e.target.closest(".pkg"); if (c) openPkg(packages.find((x) => x.id === c.dataset.id)); };
+  $("btnSavePkg").onclick = () => {
+    const name = $("pName").value.trim(), price = parseFloat($("pPrice").value);
+    if (!name || isNaN(price)) return toast("নাম আর দাম দিতে হবে");
+    const data = {
+      name, price, diamonds: parseInt($("pDiamonds").value) || 0,
+      oldPrice: parseFloat($("pOld").value) || 0, badge: $("pBadge").value.trim(),
+      sort: parseInt($("pSort").value) || 0, hot: $("pHot").checked, inStock: $("pStock").checked
+    };
+    const ref = editing ? db.ref("packages/" + editing.id) : db.ref("packages").push();
+    ref.set(data).then(() => { close("pkgModal"); toast("Save হয়েছে"); }).catch((e) => toast(e.message));
+  };
+  $("btnDeletePkg").onclick = () => {
+    if (!editing || !confirm(editing.name + " ডিলিট করবেন?")) return;
+    db.ref("packages/" + editing.id).remove().then(() => { close("pkgModal"); toast("ডিলিট হয়েছে"); });
+  };
+
+  $("payForm").innerHTML = "<h3>Payment নম্বর</h3>" + METHODS.map(([k, label]) => `
+    <label class="check"><input type="checkbox" id="pay_${k}_on" /> ${label} চালু</label>
+    <input id="pay_${k}_num" inputmode="tel" placeholder="${label} নম্বর" />
+    <textarea id="pay_${k}_inst" placeholder="${label} নির্দেশনা"></textarea>`).join("");
+
+  function fillSettingsForm() {
+    db.ref("settings").once("value").then((s) => {
+      const v = s.val() || {}, n = v.notice || {}, pay = v.payment || {};
+      $("sMaint").checked = !!v.maintenance;
+      $("sMaintMsg").value = v.maintenanceMessage || "";
+      $("sNoticeOn").checked = !!n.enabled;
+      $("sNoticeTitle").value = n.title || "";
+      $("sNoticeMsg").value = n.message || "";
+      $("sBanners").value = (v.banners ? Object.values(v.banners) : []).join("\n");
+      METHODS.forEach(([k]) => {
+        const m = pay[k] || {};
+        $(`pay_${k}_on`).checked = m.enabled !== false;
+        $(`pay_${k}_num`).value = m.number || "";
+        $(`pay_${k}_inst`).value = m.instructions || "";
+      });
+    });
+  }
+  $("btnSaveSettings").onclick = () => {
+    const u = {
+      maintenance: $("sMaint").checked,
+      maintenanceMessage: $("sMaintMsg").value.trim(),
+      "notice/enabled": $("sNoticeOn").checked,
+      "notice/title": $("sNoticeTitle").value.trim(),
+      "notice/message": $("sNoticeMsg").value.trim(),
+      banners: $("sBanners").value.split("\n").map((x) => x.trim()).filter(Boolean)
+    };
+    METHODS.forEach(([k]) => {
+      u[`payment/${k}/enabled`] = $(`pay_${k}_on`).checked;
+      u[`payment/${k}/number`] = $(`pay_${k}_num`).value.trim();
+      u[`payment/${k}/instructions`] = $(`pay_${k}_inst`).value.trim();
+    });
+    const btn = $("btnSaveSettings"); btn.disabled = true;
+    db.ref("settings").update(u).then(() => toast("Save হয়েছে, সবাই এখনই দেখতে পাবে"))
+      .catch((e) => toast(e.message)).finally(() => (btn.disabled = false));
+  };
+})();

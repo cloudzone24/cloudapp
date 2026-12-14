@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CloudApp Top-Up — Free Fire Diamond</title>
+  <meta name="description" content="Free Fire Diamond Top-Up — bKash, Nagad, Rocket" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#home">💎 CloudApp Top-Up</a>
+    <nav id="nav" class="hidden">
+      <a href="#home">হোম</a>
+      <a href="#orders">আমার অর্ডার</a>
+      <a href="#admin" id="navAdmin" class="hidden">Admin</a>
+      <button id="btnLogout" class="link">Logout</button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="setupMsg" class="card warn hidden">
+      Firebase এখনো সেট করা হয়নি। <code>config.js</code> ফাইলে আপনার Firebase config বসান। README দেখুন।
+    </div>
+
+    <!-- Login -->
+    <section id="viewLogin" class="view hidden">
+      <div class="card auth">
+        <h1>💎 CloudApp Top-Up</h1>
+        <p class="muted">Free Fire Diamond Top-Up</p>
+        <input id="email" type="email" placeholder="Email" autocomplete="email" />
+        <input id="password" type="password" placeholder="Password (কমপক্ষে ৬ অক্ষর)" autocomplete="current-password" />
+        <button id="btnLogin" class="btn">Login</button>
+        <button id="btnSignup" class="btn outline">নতুন account খুলুন</button>
+        <p id="authMsg" class="error"></p>
+      </div>
+    </section>
+
+    <!-- Home -->
+    <section id="viewHome" class="view hidden">
+      <div id="slider" class="slider hidden"><div id="slides" class="slides"></div><div id="dots" class="dots"></div></div>
+      <div class="card">
+        <label class="label">Free Fire Player UID</label>
+        <div class="row">
+          <input id="ffUid" inputmode="numeric" maxlength="15" placeholder="আপনার UID লিখুন" />
+          <button id="btnCheck" class="btn small">Check</button>
+        </div>
+        <p id="playerMsg" class="muted small"></p>
+      </div>
+      <h2>প্যাকেজ বাছাই করুন</h2>
+      <p id="pkgEmpty" class="muted">প্যাকেজ লোড হচ্ছে...</p>
+      <div id="pkgGrid" class="grid"></div>
+    </section>
+
+    <!-- Orders -->
+    <section id="viewOrders" class="view hidden">
+      <h2>আমার অর্ডার</h2>
+      <p id="ordersEmpty" class="muted">এখনো কোনো অর্ডার নেই</p>
+      <div id="ordersList"></div>
+    </section>
+
+    <!-- Admin -->
+    <section id="viewAdmin" class="view hidden">
+      <h2>Admin Panel</h2>
+      <div class="tabs">
+        <button class="tab active" data-tab="aOrders">অর্ডার <span id="pendingCount" class="pill">0</span></button>
+        <button class="tab" data-tab="aPackages">প্যাকেজ</button>
+        <button class="tab" data-tab="aSettings">সেটিংস</button>
+      </div>
+
+      <div id="aOrders" class="tabpane">
+        <div class="row filters">
+          <select id="orderFilter">
+            <option value="pending">Pending</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+            <option value="all">সব</option>
+          </select>
+          <input id="orderSearch" placeholder="UID / TrxID / email খুঁজুন" />
+        </div>
+        <div id="adminOrders"></div>
+      </div>
+
+      <div id="aPackages" class="tabpane hidden">
+        <button id="btnAddPkg" class="btn">+ নতুন প্যাকেজ</button>
+        <div id="adminPkgs" class="grid"></div>
+      </div>
+
+      <div id="aSettings" class="tabpane hidden">
+        <div class="card">
+          <h3>Maintenance mode</h3>
+          <label class="check"><input type="checkbox" id="sMaint" /> সাইট maintenance এ আছে</label>
+          <textarea id="sMaintMsg" placeholder="Maintenance message"></textarea>
+        </div>
+        <div class="card">
+          <h3>Pop-up notice</h3>
+          <label class="check"><input type="checkbox" id="sNoticeOn" /> Notice দেখাও</label>
+          <input id="sNoticeTitle" placeholder="Notice title" />
+          <textarea id="sNoticeMsg" placeholder="Notice message"></textarea>
+        </div>
+        <div class="card">
+          <h3>Banner slider</h3>
+          <textarea id="sBanners" rows="4" placeholder="Banner image URL (প্রতি লাইনে একটা)"></textarea>
+        </div>
+        <div class="card" id="payForm"></div>
+        <button id="btnSaveSettings" class="btn">Save — সব user এর কাছে এখনই দেখাবে</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Checkout modal -->
+  <div id="checkoutModal" class="modal hidden">
+    <div class="modal-box">
+      <button class="close" data-close>&times;</button>
+      <h3>অর্ডার কনফার্ম করুন</h3>
+      <div id="coSummary" class="summary"></div>
+      <label class="label">Payment method</label>
+      <div id="coMethods" class="methods"></div>
+      <div id="coPay" class="paybox hidden">
+        <div class="row"><strong id="coNumber" class="big"></strong><button id="btnCopyNum" class="btn small outline">Copy</button></div>
+        <p id="coInst" class="muted small pre"></p>
+      </div>
+      <input id="coSender" inputmode="tel" placeholder="যে নম্বর থেকে টাকা পাঠিয়েছেন" />
+      <input id="coTrx" placeholder="Transaction ID (TrxID)" />
+      <button id="btnSubmitOrder" class="btn">অর্ডার সাবমিট করুন</button>
+    </div>
+  </div>
+
+  <!-- Package editor modal -->
+  <div id="pkgModal" class="modal hidden">
+    <div class="modal-box">
+      <button class="close" data-close>&times;</button>
+      <h3 id="pkgModalTitle">প্যাকেজ</h3>
+      <input id="pName" placeholder="নাম (যেমন 115 Diamonds / Weekly Membership)" />
+      <input id="pDiamonds" type="number" placeholder="Diamond সংখ্যা (membership হলে 0)" />
+      <input id="pPrice" type="number" step="0.01" placeholder="দাম (৳)" />
+      <input id="pOld" type="number" step="0.01" placeholder="আগের দাম, ডিসকাউন্ট দেখাতে (ঐচ্ছিক)" />
+      <input id="pBadge" placeholder="Badge লেখা (যেমন Flash Sale)" />
+      <input id="pSort" type="number" placeholder="ক্রম (ছোট সংখ্যা আগে দেখাবে)" />
+      <label class="check"><input type="checkbox" id="pHot" /> Hot offer</label>
+      <label class="check"><input type="checkbox" id="pStock" /> Stock এ আছে</label>
+      <div class="row">
+        <button id="btnSavePkg" class="btn">Save</button>
+        <button id="btnDeletePkg" class="btn danger hidden">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notice modal -->
+  <div id="noticeModal" class="modal hidden">
+    <div class="modal-box">
+      <h3 id="noticeTitle"></h3>
+      <p id="noticeMsg" class="pre"></p>
+      <button class="btn" data-close>ঠিক আছে</button>
+    </div>
+  </div>
+
+  <div id="maintenance" class="maintenance hidden"><p id="maintMsg"></p></div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
