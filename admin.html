@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Admin Panel — CloudApp Top-Up</title>
+  <link rel="icon" href="img/d1.webp" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Rajdhani:wght@600;700&family=Noto+Sans:wght@400;700&family=Noto+Sans+Symbols:wght@400;700&family=Noto+Sans+Symbols+2&family=Noto+Sans+Javanese:wght@400;700&family=Noto+Serif+Tibetan:wght@400;700&family=Noto+Sans+SC:wght@400;700&family=Noto+Sans+JP:wght@400;700&family=Noto+Sans+KR:wght@400;700&family=Noto+Sans+Math&family=Noto+Color+Emoji&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="admin">
+  <div class="bg-glow"></div>
+  <header class="topbar">
+    <a class="brand" href="/admin"><img src="img/d1.webp" alt="" class="logo" /><span>CloudApp <b>Admin</b></span></a>
+    <div class="top-right">
+      <a href="/" class="nav-link" target="_blank">🌐 <span>সাইট দেখুন</span></a>
+      <span id="adminEmail" class="muted small hidden"></span>
+      <button id="btnLogout" class="btn small outline hidden">Logout</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Login -->
+    <section id="viewLogin" class="view hidden">
+      <div class="card auth">
+        <div class="lock">🔐</div>
+        <h1>Admin Login</h1>
+        <p class="muted">শুধু অ্যাডমিনের জন্য</p>
+        <input id="email" type="email" placeholder="Admin email" autocomplete="username" />
+        <input id="password" type="password" placeholder="Password" autocomplete="current-password" />
+        <button id="btnLogin" class="btn big-btn">Login</button>
+        <p id="authMsg" class="error"></p>
+      </div>
+    </section>
+
+    <!-- Panel -->
+    <section id="viewAdmin" class="view hidden">
+      <div class="stats" id="stats"></div>
+      <div class="tabs">
+        <button class="tab active" data-tab="aOrders">📦 অর্ডার <span id="pendingCount" class="pill">0</span></button>
+        <button class="tab" data-tab="aPackages">💎 প্যাকেজ ও দাম</button>
+        <button class="tab" data-tab="aPayment">💳 পেমেন্ট নম্বর</button>
+        <button class="tab" data-tab="aSettings">⚙️ সাইট সেটিংস</button>
+      </div>
+
+      <div id="aOrders" class="tabpane">
+        <div class="row filters">
+          <select id="orderFilter">
+            <option value="pending">Pending</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+            <option value="all">সব</option>
+          </select>
+          <input id="orderSearch" placeholder="UID / নাম / TrxID / নম্বর খুঁজুন" />
+        </div>
+        <div id="adminOrders" class="orders"></div>
+      </div>
+
+      <div id="aPackages" class="tabpane hidden">
+        <div class="row between"><p class="muted small">কার্ডে ক্লিক করে দাম / নাম / badge বদলান</p><button id="btnAddPkg" class="btn">+ নতুন প্যাকেজ</button></div>
+        <div id="adminPkgs" class="pkg-grid"></div>
+      </div>
+
+      <div id="aPayment" class="tabpane hidden">
+        <div class="card" id="payForm"></div>
+        <button class="btn big-btn" data-save>Save — সাথে সাথে কাস্টমাররা দেখতে পাবে</button>
+      </div>
+
+      <div id="aSettings" class="tabpane hidden">
+        <div class="card">
+          <h3>Maintenance mode</h3>
+          <label class="check"><input type="checkbox" id="sMaint" /> সাইট maintenance এ আছে</label>
+          <textarea id="sMaintMsg" placeholder="Maintenance message"></textarea>
+        </div>
+        <div class="card">
+          <h3>Pop-up notice</h3>
+          <label class="check"><input type="checkbox" id="sNoticeOn" /> Notice দেখাও</label>
+          <input id="sNoticeTitle" placeholder="Notice title" />
+          <textarea id="sNoticeMsg" placeholder="Notice message"></textarea>
+        </div>
+        <div class="card">
+          <h3>Banner slider</h3>
+          <textarea id="sBanners" rows="4" placeholder="Banner image URL (প্রতি লাইনে একটা)"></textarea>
+        </div>
+        <button class="btn big-btn" data-save>Save</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Package editor -->
+  <div id="pkgModal" class="modal hidden">
+    <div class="modal-box">
+      <button class="close" data-close>&times;</button>
+      <h3 id="pkgModalTitle">প্যাকেজ</h3>
+      <label class="lbl">নাম</label><input id="pName" placeholder="যেমন 115 Diamonds / Weekly Membership" />
+      <label class="lbl">Diamond সংখ্যা (membership হলে 0)</label><input id="pDiamonds" type="number" />
+      <div class="row">
+        <div class="grow"><label class="lbl">দাম (৳)</label><input id="pPrice" type="number" step="0.01" /></div>
+        <div class="grow"><label class="lbl">আগের দাম (ঐচ্ছিক)</label><input id="pOld" type="number" step="0.01" /></div>
+      </div>
+      <label class="lbl">Badge লেখা (যেমন Flash Sale)</label><input id="pBadge" />
+      <label class="lbl">ক্রম (ছোট সংখ্যা আগে)</label><input id="pSort" type="number" />
+      <label class="check"><input type="checkbox" id="pHot" /> Hot offer</label>
+      <label class="check"><input type="checkbox" id="pStock" /> Stock এ আছে</label>
+      <div class="row">
+        <button id="btnSavePkg" class="btn">Save</button>
+        <button id="btnDeletePkg" class="btn danger hidden">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="common.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

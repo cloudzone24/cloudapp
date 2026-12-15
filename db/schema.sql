@@ -1,7 +1,9 @@
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'user', created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS packages (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, diamonds INTEGER DEFAULT 0, price REAL NOT NULL, old_price REAL DEFAULT 0, badge TEXT DEFAULT '', sort INTEGER DEFAULT 0, hot INTEGER DEFAULT 0, in_stock INTEGER DEFAULT 1);
-CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, user_email TEXT, ff_uid TEXT NOT NULL, package_id INTEGER, package_name TEXT, price REAL, method TEXT, sender_number TEXT, trx_id TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, user_email TEXT, ff_uid TEXT NOT NULL, player_name TEXT DEFAULT '', guest_key TEXT DEFAULT '', package_id INTEGER, package_name TEXT, price REAL, method TEXT, sender_number TEXT, trx_id TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
 CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_orders_guest ON orders(guest_key);
+CREATE INDEX IF NOT EXISTS idx_orders_uid ON orders(ff_uid);

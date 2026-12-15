@@ -29,7 +29,7 @@ async function getSettings(db) {
   return row ? JSON.parse(row.v) : {};
 }
 const pkgOut = (p) => ({ id: p.id, name: p.name, diamonds: p.diamonds, price: p.price, oldPrice: p.old_price, badge: p.badge, sort: p.sort, hot: !!p.hot, inStock: !!p.in_stock });
-const orderOut = (o) => ({ id: o.id, userEmail: o.user_email, ffUid: o.ff_uid, packageId: o.package_id, packageName: o.package_name, price: o.price, method: o.method, senderNumber: o.sender_number, trxId: o.trx_id, status: o.status, createdAt: o.created_at });
+const orderOut = (o) => ({ id: o.id, userEmail: o.user_email, ffUid: o.ff_uid, playerName: o.player_name || "", packageId: o.package_id, packageName: o.package_name, price: o.price, method: o.method, senderNumber: o.sender_number, trxId: o.trx_id, status: o.status, createdAt: o.created_at });
 async function body(request) { try { return await request.json(); } catch { return {}; } }
 const str = (v, max) => String(v ?? "").trim().slice(0, max);
 
@@ -37,7 +37,7 @@ const str = (v, max) => String(v ?? "").trim().slice(0, max);
 const UID_API = "https://auraffxserverinfocheckerapi.onrender.com/api/player?uid=";
 async function uidCheck(uid) {
   const cache = caches.default;
-  const key = new Request("https://uid-cache.local/" + uid);
+  const key = new Request("https://uid-cache.local/v2/" + uid);
   const hit = await cache.match(key);
   if (hit) return hit;
   const ctrl = new AbortController();
@@ -53,7 +53,9 @@ async function uidCheck(uid) {
   const name = p && (p.name || p.nickname);
   let out;
   if (res.ok && name) {
-    out = json({ found: true, uid, name: String(name), level: p.level ?? null, region: p.region ?? null, regionName: p.region_name ?? null });
+    const eq = p.equipment || {};
+    const avatarId = Number(eq.avatar_id || p.equipped_avatar_id || p.avatar_id || p.head_pic) || null;
+    out = json({ found: true, uid, name: String(name).normalize("NFC"), level: p.level ?? null, region: p.region ?? null, regionName: p.region_name ?? null, avatarId });
   } else if (res.status === 400 || res.status === 404 || (p && p.success === false && /not found|invalid/i.test(String(p.error || "")))) {
     out = json({ found: false, uid, error: "এই UID দিয়ে কোনো player পাওয়া যায়নি" });
   } else {
@@ -72,24 +74,13 @@ export async function onRequest({ request, env, params }) {
   const method = request.method;
   try {
     // ---------- auth ----------
-    if (path === "signup" && method === "POST") {
-      const b = await body(request);
-      const email = str(b.email, 200).toLowerCase(), password = String(b.password || "");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err("সঠিক email দিন");
-      if (password.length < 6 || password.length > 200) return err("Password কমপক্ষে ৬ অক্ষর হতে হবে");
-      if (await db.prepare("SELECT id FROM users WHERE email = ?").bind(email).first()) return err("এই email দিয়ে আগেই account খোলা আছে");
-      const count = (await db.prepare("SELECT COUNT(*) AS c FROM users").first()).c;
-      const role = count === 0 ? "admin" : "user"; // প্রথম account টি admin হবে
-      const salt = randHex(16);
-      const r = await db.prepare("INSERT INTO users (email, pass_hash, salt, role, created_at) VALUES (?, ?, ?, ?, ?)").bind(email, await hashPassword(password, salt), salt, role, Date.now()).run();
-      const id = r.meta.last_row_id;
-      return json({ token: await newSession(db, id), user: { email, role } });
-    }
+    if (path === "signup") return err("নতুন account খোলা বন্ধ — কাস্টমারদের login লাগে না", 403);
     if (path === "login" && method === "POST") {
       const b = await body(request);
       const email = str(b.email, 200).toLowerCase(), password = String(b.password || "");
       const u = await db.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
       if (!u || !safeEqual(await hashPassword(password, u.salt), u.pass_hash)) return err("Email বা password ভুল", 401);
+      if (u.role !== "admin") return err("এই account এর admin access নেই", 403);
       await db.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(Date.now()).run();
       return json({ token: await newSession(db, u.id), user: { email: u.email, role: u.role } });
     }
@@ -102,6 +93,39 @@ export async function onRequest({ request, env, params }) {
       const uid = new URL(request.url).searchParams.get("uid") || "";
       if (!/^\d{8,15}$/.test(uid)) return err("সঠিক UID দিন (৮-১৫ সংখ্যা)");
       return await uidCheck(uid);
+    }
+
+    // ---------- guest orders (কাস্টমারদের login লাগে না; ডিভাইসের guest key দিয়ে চেনা হয়) ----------
+    const guestKey = (request.headers.get("x-guest-key") || "").toLowerCase();
+    const validGuest = /^[a-f0-9]{32}$/.test(guestKey);
+    if (path === "my-orders" && method === "GET") {
+      const uid = new URL(request.url).searchParams.get("uid") || "";
+      if (!validGuest && !/^\d{8,15}$/.test(uid)) return json({ orders: [] });
+      const r = await db.prepare("SELECT * FROM orders WHERE (guest_key = ? AND guest_key != '') OR ff_uid = ? ORDER BY created_at DESC LIMIT 100").bind(validGuest ? guestKey : "-", /^\d{8,15}$/.test(uid) ? uid : "-").all();
+      const mask = (v, keep) => { v = String(v || ""); return v.length > keep ? "•".repeat(Math.max(0, v.length - keep)) + v.slice(-keep) : v; };
+      return json({ orders: r.results.map((o) => { const out = orderOut(o); delete out.userEmail; if (!(validGuest && o.guest_key === guestKey)) { out.senderNumber = mask(out.senderNumber, 3); out.trxId = mask(out.trxId, 3); } return out; }) });
+    }
+    if (path === "orders" && method === "POST" && !(request.headers.get("authorization") || "")) {
+      if (!validGuest) return err("পেজটি রিফ্রেশ করে আবার চেষ্টা করুন");
+      const s = await getSettings(db);
+      if (s.maintenance) return err("সাইট এখন maintenance এ আছে");
+      const b = await body(request);
+      const ffUid = str(b.ffUid, 20), sender = str(b.senderNumber, 20), trx = str(b.trxId, 40).toUpperCase(), m = str(b.method, 10);
+      const playerName = String(b.playerName ?? "").normalize("NFC").slice(0, 80);
+      if (!/^\d{8,15}$/.test(ffUid)) return err("সঠিক Free Fire UID দিন");
+      if (!/^01\d{9}$/.test(sender)) return err("১১ সংখ্যার sender নম্বর দিন");
+      if (!/^[A-Z0-9]{6,40}$/.test(trx)) return err("সঠিক TrxID দিন");
+      const pm = (s.payment || {})[m];
+      if (!METHODS.includes(m) || !pm || pm.enabled === false || !pm.number) return err("এই payment method এখন চালু নেই");
+      const p = await db.prepare("SELECT * FROM packages WHERE id = ?").bind(Number(b.packageId)).first();
+      if (!p) return err("প্যাকেজ পাওয়া যায়নি");
+      if (!p.in_stock) return err("এই প্যাকেজের stock শেষ");
+      if (await db.prepare("SELECT id FROM orders WHERE trx_id = ? AND method = ?").bind(trx, m).first()) return err("এই TrxID দিয়ে আগেই অর্ডার করা হয়েছে");
+      const recent = (await db.prepare("SELECT COUNT(*) AS c FROM orders WHERE guest_key = ? AND status = 'pending' AND created_at > ?").bind(guestKey, Date.now() - 36e5).first()).c;
+      if (recent >= 10) return err("অনেকগুলো অর্ডার pending আছে, একটু পরে চেষ্টা করুন", 429);
+      await db.prepare("INSERT INTO orders (user_id, user_email, ff_uid, player_name, guest_key, package_id, package_name, price, method, sender_number, trx_id, status, created_at) VALUES (0, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)")
+        .bind(ffUid, playerName, guestKey, p.id, p.name, p.price, m, sender, trx, Date.now()).run();
+      return json({ ok: true });
     }
 
     const user = await currentUser(request, db);
